@@ -58,11 +58,18 @@ class ScreenTest {
         org.junit.Assert.assertEquals("1" to true, asked)
     }
 
+    @Test fun markAllTicksWhenOnlySomeAreMarked() {
+        var asked: Boolean? = null
+        rule.setContent { Screen(signedIn.copy(videos = listOf(v(0, State.READY), v(1, State.READY))), "p", "f", Actions(deleteAfterAll = { asked = it })) }
+        rule.onNodeWithText("למחוק את כולם מהנייד אחרי ההעלאה").performClick()
+        org.junit.Assert.assertEquals(true, asked)
+    }
+
     @Test fun running() = show("running", signedIn.copy(videos = listOf(
         v(0, State.DONE, "יום הולדת בגן"), v(1, State.UPLOADING, sent = 160_000_000), v(2, State.WAITING))))
 
     @Test @Config(sdk = [35], qualifiers = "w400dp-h860dp-night-xhdpi")
     fun problemsDark() = show("dark", signedIn.copy(
-        notice = "הערוץ הגיע למגבלת ההעלאות היומית של יוטיוב. לחץ שוב על העלאה מחר.",
+        limit = Limit.starting(LimitKind.CHANNEL, java.time.Instant.now()),
         videos = listOf(v(0, State.FAILED, e = "הקובץ נמחק או שאין אליו גישה. בחר אותו מחדש."), v(1, State.READY, sent = 100_000_000))))
 }

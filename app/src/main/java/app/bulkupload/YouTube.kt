@@ -24,7 +24,10 @@ interface Tokens {
 }
 
 /** The user has to do something in the app before any video can be uploaded. */
-class HaltException(message: String) : Exception(message)
+open class HaltException(message: String) : Exception(message)
+
+/** Nothing more can be uploaded until a daily limit ends. */
+class LimitException(val kind: LimitKind) : HaltException(kind.reason)
 
 /** This video cannot be uploaded; others may. */
 class VideoException(message: String) : Exception(message)
@@ -203,11 +206,14 @@ class YouTube(
         val error = runCatching { JSONObject(r.body).getJSONObject("error") }.getOrNull()
         val reason = error?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()
         val detail = error?.optString("message").orEmpty().replace(Regex("<[^>]*>"), "")
+        if (reason == "rateLimitExceeded" && detail.contains("per minute", ignoreCase = true)) {
+            return IOException(detail) // passes by itself; retried like a network problem
+        }
         return when (reason) {
             "quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded" ->
-                HaltException("המכסה היומית של גוגל הסתיימה. לחץ שוב על העלאה מחר.")
+                LimitException(LimitKind.PROJECT)
             "uploadLimitExceeded" ->
-                HaltException("הערוץ הגיע למגבלת ההעלאות היומית של יוטיוב. לחץ שוב על העלאה מחר.")
+                LimitException(LimitKind.CHANNEL)
             "youtubeSignupRequired" -> HaltException("לחשבון הזה אין ערוץ יוטיוב. צור ערוץ או בחר חשבון אחר.")
             "accessNotConfigured", "SERVICE_DISABLED" ->
                 HaltException("YouTube Data API v3 לא מופעל בפרויקט שלך ב-Google Cloud.")

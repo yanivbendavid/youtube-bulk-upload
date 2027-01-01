@@ -22,6 +22,8 @@ class CleanupWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             }
         } catch (_: IOException) {
             return Result.retry()
+        } catch (_: LimitException) { // the quota for questions, not for uploads
+            return Result.retry()
         } catch (e: HaltException) {
             queue.update { it.copy(notice = e.message) }
             return Result.retry()

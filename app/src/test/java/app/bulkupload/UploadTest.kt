@@ -176,10 +176,40 @@ class UploadTest {
         fake.startReplies += FakeYouTube.error(400, "uploadLimitExceeded")
         assertEquals(Result.failure(), work())
         assertTrue(videos.all { it.state == State.READY })
-        assertTrue(app.queue.data.value.notice!!.contains("היומית"))
+        val limit = app.queue.data.value.limit!!
+        assertEquals(LimitKind.CHANNEL, limit.kind)
+        assertEquals("survives a restart", limit.until.toEpochMilli(),
+            Queue(File(app.filesDir, "queue.json")).data.value.limit!!.until.toEpochMilli())
+        app.queue.enqueueAll()
+        fake.startReplies += FakeYouTube.error(400, "uploadLimitExceeded")
+        assertEquals(Result.failure(), work())
+        assertEquals("trying early does not push the end back", limit, app.queue.data.value.limit)
         app.queue.enqueueAll()
         assertEquals(Result.success(), work())
         assertAllArrived(3)
+        assertNull(app.queue.data.value.limit)
+    }
+
+    @Test fun perMinuteLimitIsRetriedButDailyOneStops() {
+        addVideos(1); app.queue.enqueueAll()
+        fun limited(per: String) = MockResponse().setResponseCode(403).setBody(
+            """{"error":{"message":"Quota exceeded for limit 'Uploads $per'","errors":[{"reason":"rateLimitExceeded"}]}}""")
+        fake.startReplies += limited("per minute")
+        fake.startReplies += limited("per day")
+        assertEquals(Result.failure(), work())
+        assertEquals(LimitKind.PROJECT, app.queue.data.value.limit!!.kind)
+        assertTrue(fake.startReplies.isEmpty())
+    }
+
+    @Test fun markingAllSkipsUploadedAndUndeletableVideos() {
+        val v = Video("a", "u", "t", 1, "video/mp4", deletable = true)
+        app.queue.add(listOf(v, v.copy(id = "b", uri = "u2", deletable = false),
+            v.copy(id = "c", uri = "u3", state = State.DONE), v.copy(id = "d", uri = "u4", state = State.UPLOADING)))
+        app.queue.setDeleteAfterAll(true)
+        assertEquals(listOf("a", "d"), videos.filter { it.deleteAfter }.map { it.id })
+        app.queue.updateVideo("d") { it.copy(state = State.DONE) }
+        app.queue.setDeleteAfterAll(false)
+        assertTrue("unmarking also rescues one waiting for deletion", videos.none { it.deleteAfter })
     }
 
     @Test fun changingOptionsAfterStopOpensNewSession() {

@@ -5,7 +5,8 @@ An Android app (Android 10 and later) that uploads several videos from your phon
 - Pick several videos at once and edit each title
 - Set visibility, description and the "made for kids" flag once for the whole batch
 - Uploads run in the background and resume from the same point after a lost connection
-- Optionally delete a video from the phone, only after YouTube has finished processing it
+- Optionally delete videos from the phone, one by one or all together, only after YouTube has finished processing them
+- When a daily limit is reached, shows when it ends: the exact time for the API quota, an estimate for YouTube's own channel limit
 
 The app's interface is in Hebrew.
 

@@ -23,6 +23,8 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.time.Instant
+import java.time.ZoneId
 
 /** Uploads the queue one video at a time, in order, until nothing is waiting. */
 class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -48,6 +50,11 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             if (uploaded > 0) announce(if (uploaded == 1) "סרטון אחד עלה ליוטיוב" else "$uploaded סרטונים עלו ליוטיוב")
             Result.success()
+        } catch (e: LimitException) {
+            queue.halt(null)
+            val limit = queue.hitLimit(e.kind)
+            announce(e.kind.reason + " " + limit.describe(Instant.now(), ZoneId.systemDefault()))
+            Result.failure()
         } catch (e: HaltException) {
             queue.halt(e.message)
             announce(e.message.orEmpty())
@@ -78,6 +85,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         try {
             val videoId = upload.await()
+            if (queue.data.value.limit != null) queue.update { it.copy(limit = null) }
             queue.updateVideo(video.id) {
                 it.copy(state = State.DONE, sent = it.size, videoId = videoId, session = null, error = null)
             }

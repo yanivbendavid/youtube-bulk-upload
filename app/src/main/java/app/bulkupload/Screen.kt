@@ -35,14 +35,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.ui.state.ToggleableState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
 
 class Actions(
     val pick: () -> Unit = {}, val account: () -> Unit = {}, val upload: () -> Unit = {}, val stop: () -> Unit = {},
     val rename: (String, String) -> Unit = { _, _ -> }, val remove: (String) -> Unit = {},
     val clearDone: () -> Unit = {}, val options: (Options) -> Unit = {}, val wifiOnly: (Boolean) -> Unit = {},
     val open: (String) -> Unit = {}, val deleteAfter: (String, Boolean) -> Unit = { _, _ -> },
+    val deleteAfterAll: (Boolean) -> Unit = {},
 )
 
 private val Light = lightColorScheme(
@@ -74,13 +80,8 @@ fun Screen(data: Data, packageName: String, fingerprint: String, actions: Action
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item { Account(data, running, actions.account) { setup = true } }
-                    data.notice?.let {
-                        item {
-                            Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
-                                Text(it, Modifier.fillMaxWidth().padding(16.dp), MaterialTheme.colorScheme.onErrorContainer)
-                            }
-                        }
-                    }
+                    if (!running) data.limit?.let { item { LimitCard(it) } }
+                    data.notice?.let { item { Notice(it, MaterialTheme.colorScheme.errorContainer) } }
                     item { Settings(data, running, actions) }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -96,6 +97,8 @@ fun Screen(data: Data, packageName: String, fingerprint: String, actions: Action
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    val markable = data.videos.filter { it.deletable && it.state != State.DONE }
+                    if (markable.size > 1) item { DeleteAll(markable, actions.deleteAfterAll) }
                     items(data.videos, key = { it.id }) { video ->
                         VideoRow(
                             video, { renaming = video.id }, { actions.remove(video.id) }, actions.open,
@@ -108,6 +111,48 @@ fun Screen(data: Data, packageName: String, fingerprint: String, actions: Action
             }
             if (setup) Setup(packageName, fingerprint) { setup = false }
         }
+    }
+}
+
+@Composable
+private fun Notice(text: String, color: Color) {
+    Surface(color = color, shape = RoundedCornerShape(12.dp)) {
+        Text(text, Modifier.fillMaxWidth().padding(16.dp), contentColorFor(color))
+    }
+}
+
+@Composable
+private fun LimitCard(limit: Limit) {
+    val now by produceState(Instant.now(), limit) {
+        while (true) {
+            value = Instant.now()
+            delay(15_000)
+        }
+    }
+    val over = !limit.until.isAfter(now)
+    val text = limit.describe(now, ZoneId.systemDefault())
+    Notice(
+        if (over) text else "${limit.kind.reason} $text",
+        if (over) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
+    )
+}
+
+@Composable
+private fun DeleteAll(videos: List<Video>, change: (Boolean) -> Unit) {
+    val marked = videos.count { it.deleteAfter }
+    val state = when (marked) {
+        0 -> ToggleableState.Off
+        videos.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .triStateToggleable(state, role = Role.Checkbox) { change(state != ToggleableState.On) }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TriStateCheckbox(state, null)
+        Text("למחוק את כולם מהנייד אחרי ההעלאה", Modifier.padding(start = 12.dp))
     }
 }
 

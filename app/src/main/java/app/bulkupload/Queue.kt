@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 
 enum class State { READY, WAITING, UPLOADING, DONE, FAILED }
 
@@ -51,6 +52,8 @@ data class Data(
     val channel: String? = null,
     /** Why the whole queue stopped, if it did. */
     val notice: String? = null,
+    /** The last daily limit that was hit, until an upload succeeds again. */
+    val limit: Limit? = null,
 )
 
 /** The queue and settings, kept in one small JSON file so they survive the app being killed. */
@@ -96,6 +99,27 @@ class Queue(path: File) {
         })
     }
 
+    /** Hitting the same limit again before it ends says nothing new about when it ends. */
+    fun hitLimit(kind: LimitKind, now: Instant = Instant.now()): Limit {
+        update { d ->
+            val known = d.limit?.takeIf { it.kind == kind && it.until.isAfter(now) }
+            d.copy(limit = known ?: Limit.starting(kind, now))
+        }
+        return data.value.limit!!
+    }
+
+    /** Marks or unmarks every video at once. */
+    fun setDeleteAfterAll(on: Boolean) = update { d ->
+        d.copy(videos = d.videos.map {
+            when {
+                !it.deletable || it.deleted -> it
+                // Ticking all must not reach back to videos already uploaded without the mark.
+                it.state == State.DONE && on -> it
+                else -> it.copy(deleteAfter = on)
+            }
+        })
+    }
+
     /** Takes the next video in line, including one left mid-upload by a killed process. */
     fun claimNext(): Video? {
         var claimed: Video? = null
@@ -115,6 +139,7 @@ class Queue(path: File) {
         val json = JSONObject()
             .put("options", d.options.json()).put("wifiOnly", d.wifiOnly)
             .putOpt("account", d.account).putOpt("channel", d.channel).putOpt("notice", d.notice)
+            .putOpt("limitKind", d.limit?.kind?.name).putOpt("limitUntil", d.limit?.until?.toEpochMilli())
             .put("videos", JSONArray(d.videos.map {
                 JSONObject().put("id", it.id).put("uri", it.uri).put("title", it.title).put("size", it.size)
                     .put("mime", it.mime).put("state", it.state.name).put("sent", it.sent)
@@ -141,6 +166,9 @@ class Queue(path: File) {
                 options = options(j.getJSONObject("options")),
                 wifiOnly = j.getBoolean("wifiOnly"),
                 account = j.str("account"), channel = j.str("channel"), notice = j.str("notice"),
+                limit = j.str("limitKind")?.let {
+                    Limit(LimitKind.valueOf(it), Instant.ofEpochMilli(j.getLong("limitUntil")))
+                },
                 videos = (0 until v.length()).map { v.getJSONObject(it) }.map {
                     Video(
                         it.getString("id"), it.getString("uri"), it.getString("title"), it.getLong("size"),

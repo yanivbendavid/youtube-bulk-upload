@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         queue.update { d ->
             if (d.account == name) d.copy(channel = null, notice = null)
             // Sessions belong to the account that opened them.
-            else d.copy(account = name, channel = null, notice = null, videos = d.videos.map {
+            else d.copy(account = name, channel = null, notice = null, limit = d.limit?.takeIf { it.kind == LimitKind.PROJECT }, videos = d.videos.map {
                 if (it.state == State.DONE) it else it.copy(session = null, sent = 0)
             })
         }
@@ -83,6 +83,10 @@ class MainActivity : ComponentActivity() {
                     clearDone = queue::clearDone,
                     deleteAfter = { id, on ->
                         queue.setDeleteAfter(id, on)
+                        app.startCleanup()
+                    },
+                    deleteAfterAll = { on ->
+                        queue.setDeleteAfterAll(on)
                         app.startCleanup()
                     },
                     options = { o -> queue.update { it.copy(options = o) } },
